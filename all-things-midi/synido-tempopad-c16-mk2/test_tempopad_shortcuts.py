@@ -62,12 +62,32 @@ class ShortcutTests(unittest.TestCase):
                 self.press(cc)
                 self.press(cc)
                 self.assertEqual(self.visible, expected)
-                self.assertEqual(self.focus, focus)
+                self.assertEqual(self.focus, 1 if cc == 102 else focus)
         self.assertTrue(self.send(0xBF, 105, 127).handled)
         self.assertNotIn(4, self.visible)
         self.assertTrue(self.send(0xBF, 105, 0).handled)
         self.assertIn(4, self.visible)
         self.assertEqual(self.focus, 2)
+
+    def test_channel_mixer_workspace_focuses_both_and_alternates_final_focus(self):
+        self.press(102)
+        self.assertEqual(self.visible, {0, 1})
+        self.assertEqual(self.ui.setFocused.call_args_list, [call(1), call(0)])
+        self.assertEqual(self.focus, 0)
+
+        self.press(102)
+        self.assertEqual(
+            self.ui.setFocused.call_args_list,
+            [call(1), call(0), call(0), call(1)],
+        )
+        self.assertEqual(self.focus, 1)
+
+        self.press(102)
+        self.assertEqual(
+            self.ui.setFocused.call_args_list,
+            [call(1), call(0), call(0), call(1), call(1), call(0)],
+        )
+        self.assertEqual(self.focus, 0)
 
     def test_clean_restores_last_workspace_or_infers(self):
         self.visible.update((2, 4))
@@ -167,6 +187,54 @@ class ShortcutTests(unittest.TestCase):
         self.assertTrue(self.send(0xB0, 61, 0).handled)
         self.channels.muteChannel.assert_called_once_with(0)
         self.transport.globalTransport.assert_not_called()
+
+    def test_overlay_frames_are_refreshed_before_expiring(self):
+        self.channels.channelCount.return_value = 4
+        self.focus = 0
+        with patch.object(self.script.time, "monotonic", side_effect=(10.0, 11.9, 12.1)):
+            self.script.OnInit()
+            self.assertEqual(self.ui.miDisplayRect.call_count, 1)
+            self.assertEqual(self.ui.crDisplayRect.call_count, 1)
+
+            self.script.OnIdle()
+            self.assertEqual(self.ui.miDisplayRect.call_count, 1)
+            self.assertEqual(self.ui.crDisplayRect.call_count, 1)
+
+            self.script.OnIdle()
+            self.assertEqual(self.ui.miDisplayRect.call_count, 2)
+            self.assertEqual(self.ui.crDisplayRect.call_count, 2)
+
+    def test_only_the_focused_view_keeps_its_mapping_frame(self):
+        self.channels.channelCount.return_value = 4
+        self.focus = 0
+        with patch.object(self.script.time, "monotonic",
+                          side_effect=(20.0, 20.1, 20.2, 20.3)):
+            self.script.OnInit()
+            self.ui.miDisplayRect.assert_called_with(1, 4, self.midi.MaxInt)
+            self.ui.crDisplayRect.assert_called_with(
+                0, 0, 0, 1, 0, self.midi.CR_HighlightChannelName
+            )
+
+            self.focus = 1
+            self.script.OnIdle()
+            self.ui.miDisplayRect.assert_called_with(1, 4, 0)
+            self.ui.crDisplayRect.assert_called_with(
+                0, 0, 0, 4, self.midi.MaxInt, self.midi.CR_HighlightChannelName
+            )
+
+            self.focus = 0
+            self.script.OnIdle()
+            self.ui.miDisplayRect.assert_called_with(1, 4, self.midi.MaxInt)
+            self.ui.crDisplayRect.assert_called_with(
+                0, 0, 0, 1, 0, self.midi.CR_HighlightChannelName
+            )
+
+            self.focus = 2
+            self.script.OnIdle()
+            self.ui.miDisplayRect.assert_called_with(1, 4, 0)
+            self.ui.crDisplayRect.assert_called_with(
+                0, 0, 0, 1, 0, self.midi.CR_HighlightChannelName
+            )
 
 
 if __name__ == "__main__":

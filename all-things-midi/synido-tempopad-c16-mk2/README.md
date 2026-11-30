@@ -48,6 +48,12 @@ described in the [setup plan](../setup-plan.md).
 
 ## Behavior and limitations
 
+- The Mixer and Channel Rack mapping frames are refreshed periodically so they
+  remain visible while the script is enabled and their windows are open.
+- Only the frame for the focused Mixer or Channel Rack remains visible; the
+  other view's frame is cleared when focus changes.
+- CC 102 shows both the Channel Rack and Mixer, focuses them in sequence, and
+  alternates which one receives focus last on each press.
 - Produce, Compose and Arrange show their listed windows, hide the other main
   workspace windows, and focus Mixer, Piano Roll or Playlist respectively.
   Browser visibility is independent. CLEAN restores the last explicitly chosen

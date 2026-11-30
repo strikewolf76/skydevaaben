@@ -6,11 +6,13 @@ import midi
 import mixer
 import patterns
 import plugins
+import time
 import transport
 import ui
 
 
 FRAME_SIZE = 4
+OVERLAY_REFRESH_SECONDS = 2.0
 MIDI_CHANNEL_STATUS = 0xB0
 SHORTCUT_CHANNEL_STATUS = 0xBF
 SHORTCUT_CCS = range(102, 118)
@@ -28,6 +30,8 @@ rack_view_state = None
 pressed_buttons = set()
 pressed_shortcuts = set()
 last_workspace = None
+last_overlay_refresh = None
+last_channel_mixer_focus = None
 
 WORKSPACE_WINDOWS = {
     102: ((1, 0), 0),
@@ -41,8 +45,8 @@ def unavailable(message):
     print("TempoPAD: " + message)
 
 
-def activate_workspace(workspace, remember=False):
-    global last_workspace
+def activate_workspace(workspace, remember=False, alternate_focus=False):
+    global last_channel_mixer_focus, last_workspace
 
     visible, focus = WORKSPACE_WINDOWS[workspace]
     for window in (0, 1, 2, 3):
@@ -50,7 +54,19 @@ def activate_workspace(workspace, remember=False):
             ui.hideWindow(window)
     for window in visible:
         ui.showWindow(window)
-    ui.setFocused(focus)
+    if workspace == 102 and alternate_focus:
+        focus_order = visible
+        if last_channel_mixer_focus == focus_order[-1]:
+            focus_order = tuple(reversed(focus_order))
+        for window in focus_order:
+            ui.setFocused(window)
+        last_channel_mixer_focus = focus_order[-1]
+    elif workspace == 102:
+        ui.setFocused(
+            last_channel_mixer_focus if last_channel_mixer_focus is not None else focus
+        )
+    else:
+        ui.setFocused(focus)
     if remember:
         last_workspace = workspace
 
@@ -86,7 +102,7 @@ def navigate_pattern(direction):
 
 def handle_shortcut(cc, event):
     if cc in WORKSPACE_WINDOWS:
-        activate_workspace(cc, remember=True)
+        activate_workspace(cc, remember=True, alternate_focus=(cc == 102))
         ui.setHintMsg("TempoPAD: plugin windows are not closed by workspace changes")
     elif cc == 106:
         channel = channels.selectedChannel(1)
@@ -135,23 +151,29 @@ def show_frame(scroll=False):
         ui.scrollWindow(0, frame_start)
 
 
+def hide_frame():
+    ui.miDisplayRect(frame_start, frame_start + FRAME_SIZE - 1, 0)
+
+
 def OnInit():
-    show_frame()
+    global rack_view_state
+    rack_view_state = (ui.getFocused(0), ui.getFocused(1), channels.channelCount())
+    refresh_overlays(force=True)
 
 
 def OnDeInit():
-    ui.miDisplayRect(frame_start, frame_start + FRAME_SIZE - 1, 1)
-    ui.crDisplayRect(0, 0, 0, 1, 0, midi.CR_HighlightChannelName)
+    hide_frame()
+    hide_rack_frame()
 
 
 def OnProjectLoad(status):
     global frame_start, rack_start, rack_view_state
     frame_start = min(frame_start, max(1, last_track() - FRAME_SIZE + 1))
     rack_start = 0
-    rack_view_state = None
+    rack_view_state = (ui.getFocused(0), ui.getFocused(1), channels.channelCount())
     pressed_buttons.clear()
     pressed_shortcuts.clear()
-    show_frame()
+    refresh_overlays(force=True)
 
 
 def show_rack_frame(scroll=False):
@@ -162,19 +184,41 @@ def show_rack_frame(scroll=False):
             flags |= midi.CR_ScrollToView
         ui.crDisplayRect(0, rack_start, 0, count, midi.MaxInt, flags)
     else:
-        ui.crDisplayRect(0, 0, 0, 1, 0, midi.CR_HighlightChannelName)
+        hide_rack_frame()
+
+
+def hide_rack_frame():
+    ui.crDisplayRect(0, 0, 0, 1, 0, midi.CR_HighlightChannelName)
+
+
+def refresh_overlays(force=False):
+    global last_overlay_refresh
+    now = time.monotonic()
+    if (
+        force
+        or last_overlay_refresh is None
+        or now - last_overlay_refresh >= OVERLAY_REFRESH_SECONDS
+    ):
+        if ui.getFocused(0):
+            show_frame()
+        else:
+            hide_frame()
+        if ui.getFocused(1):
+            show_rack_frame()
+        else:
+            hide_rack_frame()
+        last_overlay_refresh = now
 
 
 def OnIdle():
     global rack_start, rack_view_state
-    focused = ui.getFocused(1)
     count = channels.channelCount()
-    state = (focused, count)
-    if state != rack_view_state:
+    state = (ui.getFocused(0), ui.getFocused(1), count)
+    state_changed = state != rack_view_state
+    if state_changed:
         rack_view_state = state
         rack_start = min(rack_start, max(0, count - FRAME_SIZE))
-        if focused:
-            show_rack_frame()
+    refresh_overlays(force=state_changed)
 
 
 def handle_rack_message(event):
