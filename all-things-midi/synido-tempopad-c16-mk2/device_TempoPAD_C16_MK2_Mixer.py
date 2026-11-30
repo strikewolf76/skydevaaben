@@ -1,13 +1,19 @@
 # name=Synido TempoPAD C16 MK2 Mixer
 
 import channels
+import general
 import midi
 import mixer
+import patterns
+import plugins
+import transport
 import ui
 
 
 FRAME_SIZE = 4
 MIDI_CHANNEL_STATUS = 0xB0
+SHORTCUT_CHANNEL_STATUS = 0xBF
+SHORTCUT_CCS = range(102, 118)
 BANK_CC = 9
 STEREO_CC = 10
 PAN_CCS = (13, 14, 15, 16)
@@ -20,6 +26,101 @@ frame_start = 1
 rack_start = 0
 rack_view_state = None
 pressed_buttons = set()
+pressed_shortcuts = set()
+last_workspace = None
+
+WORKSPACE_WINDOWS = {
+    102: ((1, 0), 0),
+    103: ((3,), 3),
+    104: ((2,), 2),
+}
+
+
+def unavailable(message):
+    ui.setHintMsg("TempoPAD: " + message)
+    print("TempoPAD: " + message)
+
+
+def activate_workspace(workspace, remember=False):
+    global last_workspace
+
+    visible, focus = WORKSPACE_WINDOWS[workspace]
+    for window in (0, 1, 2, 3):
+        if window not in visible:
+            ui.hideWindow(window)
+    for window in visible:
+        ui.showWindow(window)
+    ui.setFocused(focus)
+    if remember:
+        last_workspace = workspace
+
+
+def inferred_workspace():
+    for window, workspace in ((0, 102), (1, 102), (3, 103), (2, 104)):
+        if ui.getFocused(window):
+            return workspace
+    for window, workspace in ((2, 104), (3, 103), (0, 102), (1, 102)):
+        if ui.getVisible(window):
+            return workspace
+    return 104
+
+
+def global_command(command, event):
+    result = transport.globalTransport(command, 1, event.pmeFlags, midi.GT_Global)
+    if result == midi.GT_Cannot:
+        unavailable("FL Studio could not perform the requested command")
+
+
+def navigate_pattern(direction):
+    if general.getVersion() < 28:
+        unavailable("Pattern navigation requires MIDI API version 28")
+        return
+    existing = set()
+    for group in range(-1, patterns.getPatternGroupCount()):
+        existing.update(patterns.getPatternsInGroup(group))
+    current = patterns.patternNumber()
+    candidates = [number for number in existing if (number - current) * direction > 0]
+    if candidates:
+        patterns.jumpToPattern(min(candidates) if direction > 0 else max(candidates))
+
+
+def handle_shortcut(cc, event):
+    if cc in WORKSPACE_WINDOWS:
+        activate_workspace(cc, remember=True)
+        ui.setHintMsg("TempoPAD: plugin windows are not closed by workspace changes")
+    elif cc == 106:
+        channel = channels.selectedChannel(1)
+        if channel >= 0 and plugins.isValid(channel):
+            channels.showEditor(channel, 1)
+            channels.focusEditor(channel)
+        else:
+            unavailable("No supported instrument plugin is selected")
+    elif cc == 107:
+        unavailable("Close all plugins is not available in the MIDI API")
+    elif cc == 108:
+        unavailable("Zoom to fit is not available in the MIDI API")
+    elif cc == 109:
+        activate_workspace(last_workspace if last_workspace is not None else inferred_workspace())
+        unavailable("Workspace restored; plugin windows cannot be closed by the MIDI API")
+    elif cc == 110:
+        general.undoUp()
+    elif cc == 111:
+        general.undoDown()
+    elif cc == 112:
+        global_command(midi.FPT_Save, event)
+    elif cc == 113:
+        global_command(midi.FPT_F8, event)
+    elif cc == 114:
+        global_command(midi.FPT_F4, event)
+    elif cc == 115:
+        if general.getVersion() >= 25:
+            patterns.clonePattern(patterns.patternNumber())
+        else:
+            unavailable("Pattern cloning requires MIDI API version 25")
+    elif cc == 116:
+        navigate_pattern(-1)
+    elif cc == 117:
+        navigate_pattern(1)
 
 
 def last_track():
@@ -49,6 +150,7 @@ def OnProjectLoad(status):
     rack_start = 0
     rack_view_state = None
     pressed_buttons.clear()
+    pressed_shortcuts.clear()
     show_frame()
 
 
@@ -120,6 +222,21 @@ def handle_rack_message(event):
 
 def OnMidiMsg(event):
     global frame_start
+
+    if event.status == SHORTCUT_CHANNEL_STATUS and event.data1 in SHORTCUT_CCS:
+        event.handled = True
+        cc = event.data1
+        if cc == 105:
+            if ui.getVisible(4):
+                ui.hideWindow(4)
+            else:
+                ui.showWindow(4)
+        elif event.data2 == 0:
+            pressed_shortcuts.discard(cc)
+        elif event.data2 == 127 and cc not in pressed_shortcuts:
+            pressed_shortcuts.add(cc)
+            handle_shortcut(cc, event)
+        return
 
     if event.status != MIDI_CHANNEL_STATUS:
         return

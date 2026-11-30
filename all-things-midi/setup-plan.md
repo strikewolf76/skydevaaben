@@ -184,13 +184,20 @@ Use CTRL bank B, MIDI channel 1:
 The faders use pickup: move a fader through the current FL level before it
 takes control. Knobs in Relative 1 mode must send 65 clockwise and 63
 counterclockwise for one step. The script passes unused MIDI through, including
-pads and MMC; other banks using the same CCs on channel 1 will also match.
+unmapped pads and MMC; other banks using the same CCs on channel 1 will also match.
 The red frame uses FL Studio's standard overlay; the script cannot set its
 colour. Button LEDs are not synchronized with FL Studio.
 
 Mixer control, Channel Rack control and MMC were tested on the hardware.
 Synido and FL Studio may label the same note one octave apart: compare MIDI
 note numbers rather than octave labels.
+
+### PAD bank B workflow
+
+The complete 4 x 4 layout, MIDI configuration, suggested colors, installation
+and known limitations are in the [TempoPAD workflow guide](synido-tempopad-c16-mk2/README.md).
+The expanded workflow, including Save, Plugin Picker and New, has been tested
+in FL Studio on the MK2.
 
 ## To confirm on the hardware
 
