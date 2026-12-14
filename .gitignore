@@ -1,7 +1,5 @@
 skydevaaben-and-tools.code-workspace
 
-# Third-party firmware and manuals kept locally only
+# Local MIDI notes, manuals and firmware (third-party files, not published)
+all-things-midi/
 nymphes-upgrade-tool/
-all-things-midi/ju-06a/
-all-things-midi/nymphes/*.pdf
-all-things-midi/nymphes/Nymphes Firmware Update V2.1/
